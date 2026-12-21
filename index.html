@@ -110,6 +110,12 @@ function createBrand(key,panel,data){
   // 필터 옵션
   addOptions(f.region,unique(regions).map(r=>[regions.indexOf(r),r]));
   const categoryOptions=unique(model.flatMap(g=>g.cats));
+  const categoryKey=value=>value.normalize('NFC').replace(/\s+/gu,'').toLocaleLowerCase('ko');
+  const categoryKeys=new Map(categoryOptions.map(value=>[categoryKey(value),value]));
+  for(const [alias,value] of Object.entries(data.categoryAliases||{})){
+    if(categoryOptions.includes(value))categoryKeys.set(categoryKey(alias),value);
+  }
+  const resolveCategory=value=>categoryKeys.get(categoryKey(value));
   f.category.setAttribute('aria-controls',f.categoryOptions.id);
   let activeCategoryIndex=-1,categoryMatches=[];
   function closeCategoryOptions(){f.categoryOptions.hidden=true;f.category.setAttribute('aria-expanded','false');f.category.removeAttribute('aria-activedescendant');activeCategoryIndex=-1}
@@ -118,7 +124,7 @@ function createBrand(key,panel,data){
     const active=options[index];if(active){f.category.setAttribute('aria-activedescendant',active.id);active.scrollIntoView({block:'nearest'})}else f.category.removeAttribute('aria-activedescendant')}
   function renderCategoryOptions(){const query=f.category.value.trim().toLocaleLowerCase('ko');f.categoryOptions.replaceChildren();f.categoryStatus.classList.remove('error');
     f.category.removeAttribute('aria-invalid');activeCategoryIndex=-1;
-    categoryMatches=categoryOptions.filter(value=>!query||value.toLocaleLowerCase('ko').includes(query));
+    categoryMatches=categoryOptions.filter(value=>!query||categoryKey(value).includes(categoryKey(query))||value===resolveCategory(query));
     if(!categoryMatches.length){closeCategoryOptions();f.categoryStatus.textContent=query?'일치하는 분류가 없습니다.':'등록된 분류가 없습니다.';return}
     const visibleMatches=query?categoryMatches.slice(0,50):categoryMatches;
     visibleMatches.forEach((value,index)=>{const option=document.createElement('div');option.className='combo-option'+(cats.has(value)?' is-added':'');option.id=f.categoryOptions.id+'-option-'+index;option.dataset.value=value;option.setAttribute('role','option');option.setAttribute('aria-selected','false');option.setAttribute('aria-disabled',String(cats.has(value)));option.textContent=value+(cats.has(value)?' · 추가됨':'');
@@ -157,7 +163,7 @@ function createBrand(key,panel,data){
     fillStores();
     selectOption(f.store,filters.get('store'),true);
     cats.clear();
-    for(const category of filters.getAll('category'))if(categoryOptions.includes(category))cats.add(category);
+    for(const category of filters.getAll('category')){const value=resolveCategory(category);if(value)cats.add(value)}
     f.category.value='';
     closeCategoryOptions();
     f.categoryStatus.textContent='';
@@ -233,7 +239,7 @@ function createBrand(key,panel,data){
     if(event.key==='ArrowDown'&&count){event.preventDefault();markCategoryOption(Math.min(activeCategoryIndex+1,count-1))}
     else if(event.key==='ArrowUp'&&count){event.preventDefault();markCategoryOption(Math.max(activeCategoryIndex-1,0))}
     else if(event.key==='Escape'){closeCategoryOptions()}
-    else if(event.key==='Enter'){event.preventDefault();const options=[...f.categoryOptions.querySelectorAll('[role="option"]')],active=options[activeCategoryIndex],exact=categoryMatches.find(value=>value.toLocaleLowerCase('ko')===f.category.value.trim().toLocaleLowerCase('ko'));
+    else if(event.key==='Enter'){event.preventDefault();const options=[...f.categoryOptions.querySelectorAll('[role="option"]')],active=options[activeCategoryIndex],exact=resolveCategory(f.category.value);
       if(active)selectCategory(active.dataset.value);else if(exact)selectCategory(exact);else if(f.category.value.trim())rejectCategoryInput()}});
   panel.querySelector('form').addEventListener('submit',e=>e.preventDefault());
   f.reset.addEventListener('click',()=>restoreFilters(new URLSearchParams()));
