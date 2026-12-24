@@ -2,6 +2,17 @@
 <html lang="ko"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file: 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' https: file: data:; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer">
 <title>보드게임카페 보유 게임 찾기</title>
+<script>
+const catalogPath=key=>'./assets/catalogs/'+key+'.js';
+function hintCatalog(key,rel){
+  if(!/^https?:$/.test(location.protocol))return;
+  const link=document.createElement('link');
+  link.rel=rel;link.as='script';link.href=catalogPath(key);
+  document.head.append(link);
+}
+const initialKey=new URLSearchParams(location.hash.slice(1)).get('brand');
+hintCatalog(['hero','holmes'].includes(initialKey)?initialKey:'redbutton','preload');
+</script>
 <meta name="description" content="레드버튼, 홈즈앤루팡, 히어로 보드게임카페의 보유 게임을 지역, 매장, 인원, 게임 시간, 난이도, 분류로 검색하세요. 분류에서 머더미스터리를 지정하면 머더미스터리만 검색할 수 있습니다.">
 <link rel="canonical" href="https://tipsypixie.github.io/boardgame-search/">
 <meta property="og:type" content="website">
@@ -79,7 +90,7 @@ const BRANDS={
   redbutton:{levels:['Very Easy','Easy','Normal','Semi-Hard','Hard','Extreme','ProGamer'],source:'레드버튼',sourceUrl:'https://redbutton.co.kr/boardgame/search',scope:'전국 기준으로 모은 레드버튼 보드게임',availability:'게임별 보유 매장'},
   holmes:{levels:['매우 쉬움','쉬움','보통','어려움','매우 어려움','마니아'],source:'홈즈앤루팡 앱',sourceUrl:'https://hnlmall.co.kr/',scope:'전국 기준으로 모은 홈즈앤루팡 보드게임',availability:'매장별 보유 게임'}
 };
-const PAGE_SIZE=60;
+const cardColumns=()=>matchMedia('(max-width:640px)').matches?1:matchMedia('(max-width:1000px)').matches?2:3;
 const textFields=['q','players','minutes'];
 const selectFields=['difficulty','sort'];
 function filterNumber(field){
@@ -192,11 +203,12 @@ function createBrand(key,panel,data){
   f.results.addEventListener('error',e=>{const img=e.target;if(img.tagName==='IMG'){img.hidden=true;if(img.nextElementSibling)img.nextElementSibling.hidden=false}},true);
   let filtered=[],rendered=0,moreObserver=null;
   const clearMore=()=>{if(moreObserver){moreObserver.disconnect();moreObserver=null}const old=f.results.querySelector('.more-wrap');if(old)old.remove()};
-  function more(){clearMore();const tpl=document.createElement('template');tpl.innerHTML=filtered.slice(rendered,rendered+PAGE_SIZE).map(card).join('');
-    f.results.append(tpl.content);rendered=Math.min(rendered+PAGE_SIZE,filtered.length);
+  function more(){clearMore();const end=Math.min(rendered+cardColumns()*(rendered?8:4),filtered.length);
+    const tpl=document.createElement('template');tpl.innerHTML=filtered.slice(rendered,end).map(card).join('');
+    f.results.append(tpl.content);rendered=end;
     const hasMore=rendered<filtered.length;f.displayed.textContent='('+rendered.toLocaleString('ko-KR')+(hasMore?'개 표시 중)':'개 표시)');
     if(!hasMore)return;const s=document.createElement('div');s.className='more-wrap scroll-sentinel';s.setAttribute('aria-hidden','true');f.results.append(s);
-    if('IntersectionObserver'in window){moreObserver=new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting))more()},{rootMargin:'500px 0px'});moreObserver.observe(s)}
+    if('IntersectionObserver'in window){moreObserver=new IntersectionObserver(es=>{if(s.isConnected&&es.some(e=>e.isIntersecting))more()},{rootMargin:'500px 0px'});moreObserver.observe(s)}
     else{s.className='more-wrap';s.removeAttribute('aria-hidden');s.innerHTML='<button class="button primary" type="button">더 보기</button>';s.querySelector('button').addEventListener('click',more)}}
   // 필터링
   const shareLabel=f.share.textContent;
@@ -298,18 +310,28 @@ window.receiveBoardgameCatalog=(key,data)=>{
     view.restoreFilters(requestedFilters.get(key)||new URLSearchParams());
     requestedFilters.delete(key);
     views.set(key,view);
-    if(activeBrand===key)lastUpdated.textContent='업데이트 '+data.updated;
+    if(activeBrand===key){
+      lastUpdated.textContent='업데이트 '+data.updated;
+      if(!prefetchScheduled&&!navigator.connection?.saveData&&!document.getElementById('catalog-'+key)){
+        prefetchScheduled=true;
+        requestAnimationFrame(()=>requestAnimationFrame(()=>{
+          for(const brand of panels.keys())if(!views.has(brand)&&!pending.has(brand))hintCatalog(brand,'prefetch');
+        }));
+      }
+    }
     load.completed=true;
   }catch(error){console.error(error)}
 };
+let prefetchScheduled=false;
 function loadBrand(key){
   const panel=panels.get(key);
   let script;
   const status=document.createElement('p');status.className='empty';status.setAttribute('role','status');
-  status.textContent='게임 목록을 불러오는 중입니다.';panel.replaceChildren(status);
+  panel.replaceChildren();
+  const timer=setTimeout(()=>{if(load.completed)return;status.textContent='게임 목록을 불러오는 중입니다.';panel.replaceChildren(status)},200);
   const load={panel,completed:false};pending.set(key,load);
   function finish(){
-    script?.remove();pending.delete(key);
+    clearTimeout(timer);script?.remove();pending.delete(key);
     if(load.completed)return;
     status.textContent='게임 목록을 불러오지 못했습니다. ';
     const retry=document.createElement('button');retry.type='button';retry.className='button';retry.textContent='다시 시도';
